@@ -6,6 +6,8 @@
   <title>跳转串管理系统 - 管理员版</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+  <!-- 引入Excel处理库 -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   
   <script>
     tailwind.config = {
@@ -23,7 +25,6 @@
     }
   </script>
   
-  <!-- 修正：type="text/tailwindcss" 之前少写了 / -->
   <style type="text/tailwindcss">
     @layer utilities {
       .content-auto { content-visibility: auto; }
@@ -44,9 +45,24 @@
       <button id="exportBtn" class="bg-success text-white px-3 py-1.5 rounded btn-hover">
         <i class="fa fa-download mr-1"></i>导出数据
       </button>
-      <button id="importBtn" class="bg-warning text-white px-3 py-1.5 rounded btn-hover">
-        <i class="fa fa-upload mr-1"></i>导入数据
-      </button>
+      <!-- 拆分导入按钮为Excel和JSON -->
+      <div class="relative group">
+        <button class="bg-warning text-white px-3 py-1.5 rounded btn-hover flex items-center">
+          <i class="fa fa-upload mr-1"></i>导入数据
+          <i class="fa fa-caret-down ml-1 text-xs"></i>
+        </button>
+        <div class="absolute right-0 mt-1 bg-white shadow-lg rounded hidden group-hover:block z-10">
+          <button id="importExcelBtn" class="block w-full text-left px-3 py-2 hover:bg-gray-50 text-gray-800">
+            <i class="fa fa-file-excel-o text-green-500 mr-2"></i>Excel导入
+          </button>
+          <button id="importJsonBtn" class="block w-full text-left px-3 py-2 hover:bg-gray-50 text-gray-800">
+            <i class="fa fa-file-code-o text-blue-500 mr-2"></i>JSON导入
+          </button>
+          <button id="downloadTemplateBtn" class="block w-full text-left px-3 py-2 hover:bg-gray-50 text-gray-800 border-t">
+            <i class="fa fa-download mr-2"></i>下载Excel模板
+          </button>
+        </div>
+      </div>
       <button id="syncCloudBtn" class="bg-primary px-3 py-1.5 rounded btn-hover text-white">
         <i class="fa fa-cloud-upload mr-1"></i>同步云端
       </button>
@@ -83,7 +99,14 @@
           <th class="px-4 py-3 text-sm text-left">名称</th>
           <th class="px-4 py-3 text-sm text-left">状态</th>
           <th class="px-4 py-3 text-sm text-left">环境</th>
-          <th class="px-4 py-3 text-sm text-left">版本</th>
+          <th class="px-4 py-3 text-sm text-left">安卓最低版本</th>
+          <th class="px-4 py-3 text-sm text-left">iOS最低版本</th>
+          <th class="px-4 py-3 text-sm text-left">鸿蒙最低版本</th>
+          <th class="px-4 py-3 text-sm text-left">页面类型</th>
+          <th class="px-4 py-3 text-sm text-left">安卓跳转串</th>
+          <th class="px-4 py-3 text-sm text-left">iOS跳转串</th>
+          <th class="px-4 py-3 text-sm text-left">鸿蒙跳转串</th>
+          <th class="px-4 py-3 text-sm text-left">备注</th>
           <th class="px-4 py-3 text-sm text-left">更新时间</th>
           <th class="px-4 py-3 text-sm text-left">操作</th>
         </tr>
@@ -146,7 +169,6 @@
   </div>
 </div>
 
-<!-- 云端数据存储 -->
 <script>
 const STORAGE_KEY = 'jumpLinkManager';
 const CLOUD_DATA_KEY = 'jumpCloudData';
@@ -157,16 +179,20 @@ const modal = document.getElementById('modal');
 const detailModal = document.getElementById('detailModal');
 const historyModal = document.getElementById('historyModal');
 
+// 时间格式化函数
 function formatTime(ts) {
+  if (!ts) return '';
   const d = new Date(ts);
   return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,0) + '-' + String(d.getDate()).padStart(2,0) + ' ' +
          String(d.getHours()).padStart(2,0) + ':' + String(d.getMinutes()).padStart(2,0);
 }
 
+// 保存到本地存储
 function saveLocal() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(dataList));
 }
 
+// 渲染表格
 function renderTable() {
   const s = document.getElementById('searchInput').value.toLowerCase();
   const st = document.getElementById('statusFilter').value;
@@ -176,14 +202,26 @@ function renderTable() {
   const sf = document.getElementById('sortField').value;
   const so = document.getElementById('sortOrder').value;
   f.sort((a,b)=>so==='asc'?(a[sf]>b[sf]?1:-1):(a[sf]<b[sf]?1:-1));
-  if(f.length===0){tableBody.innerHTML=`<tr class="text-center h-40"><td colspan="7">暂无数据</td></tr>`;return;}
+  
+  if(f.length===0){
+    tableBody.innerHTML=`<tr class="text-center h-40"><td colspan="14">暂无数据</td></tr>`;
+    return;
+  }
+  
   tableBody.innerHTML = f.map(i=>`
   <tr class="hover:bg-gray-50">
-    <td class="px-4 py-3">${i.serialNumber}</td>
-    <td class="px-4 py-3 font-medium">${i.name}</td>
-    <td class="px-4 py-3"><span class="px-2 py-1 rounded-full text-xs ${i.status==='生效中'?'bg-success/10 text-success':'bg-gray-100 text-gray-500'}">${i.status}</span></td>
-    <td class="px-4 py-3">${i.env}</td>
-    <td class="px-4 py-3 text-xs">A:${i.androidMinVer||'-'}<br>I:${i.iosMinVer||'-'}</td>
+    <td class="px-4 py-3">${i.serialNumber || '-'}</td>
+    <td class="px-4 py-3 font-medium">${i.name || '-'}</td>
+    <td class="px-4 py-3"><span class="px-2 py-1 rounded-full text-xs ${i.status==='生效中'?'bg-success/10 text-success':'bg-gray-100 text-gray-500'}">${i.status || '-'}</span></td>
+    <td class="px-4 py-3">${i.env || '-'}</td>
+    <td class="px-4 py-3 text-xs">${i.androidMinVer || '-'}</td>
+    <td class="px-4 py-3 text-xs">${i.iosMinVer || '-'}</td>
+    <td class="px-4 py-3 text-xs">${i.harmonyMinVer || '-'}</td>
+    <td class="px-4 py-3 text-xs">${i.pageType || '-'}</td>
+    <td class="px-4 py-3 text-xs break-all">${i.androidUrl || '-'}</td>
+    <td class="px-4 py-3 text-xs break-all">${i.iosUrl || '-'}</td>
+    <td class="px-4 py-3 text-xs break-all">${i.harmonyUrl || '-'}</td>
+    <td class="px-4 py-3 text-xs">${i.remark || '-'}</td>
     <td class="px-4 py-3 text-xs text-gray-500">${formatTime(i.updateTime)}</td>
     <td class="px-4 py-3 whitespace-nowrap">
       <button onclick="viewDetail('${i.id}')" class="text-primary mr-2">查看</button>
@@ -194,20 +232,27 @@ function renderTable() {
   </tr>`).join('');
 }
 
-function openAdd(){document.getElementById('modalTitle').innerText='新增';document.getElementById('dataForm').reset();document.getElementById('editId').value='';modal.style.display='flex';}
+// 弹窗控制函数
+function openAdd(){
+  document.getElementById('modalTitle').innerText='新增';
+  document.getElementById('dataForm').reset();
+  document.getElementById('editId').value='';
+  modal.style.display='flex';
+}
 function closeModal(){modal.style.display='none';}
 function closeDetail(){detailModal.style.display='none';}
 function closeHistory(){historyModal.style.display='none';}
 
+// 编辑功能
 window.editItem = function(id){
   const i = dataList.find(x=>x.id===id);
   if(!i)return;
   document.getElementById('modalTitle').innerText='编辑';
   document.getElementById('editId').value=i.id;
-  document.getElementById('serialNumber').value=i.serialNumber;
-  document.getElementById('name').value=i.name;
-  document.getElementById('status').value=i.status;
-  document.getElementById('env').value=i.env;
+  document.getElementById('serialNumber').value=i.serialNumber||'';
+  document.getElementById('name').value=i.name||'';
+  document.getElementById('status').value=i.status||'生效中';
+  document.getElementById('env').value=i.env||'生产';
   document.getElementById('androidMinVer').value=i.androidMinVer||'';
   document.getElementById('iosMinVer').value=i.iosMinVer||'';
   document.getElementById('harmonyMinVer').value=i.harmonyMinVer||'';
@@ -219,29 +264,34 @@ window.editItem = function(id){
   modal.style.display='flex';
 };
 
+// 查看详情
 window.viewDetail = function(id){
-  const i=dataList.find(x=>x.id===id);if(!i)return;
+  const i=dataList.find(x=>x.id===id);
+  if(!i)return;
   document.getElementById('detailContent').innerHTML=`
-  <div><b>序号：</b>${i.serialNumber}</div>
-  <div><b>名称：</b>${i.name}</div>
-  <div><b>状态：</b>${i.status}</div>
-  <div><b>环境：</b>${i.env}</div>
-  <div><b>安卓版本：</b>${i.androidMinVer||'-'}</div>
-  <div><b>iOS版本：</b>${i.iosMinVer||'-'}</div>
-  <div><b>鸿蒙版本：</b>${i.harmonyMinVer||'-'}</div>
+  <div><b>序号：</b>${i.serialNumber||'-'}</div>
+  <div><b>名称：</b>${i.name||'-'}</div>
+  <div><b>状态：</b>${i.status||'-'}</div>
+  <div><b>环境：</b>${i.env||'-'}</div>
+  <div><b>安卓最低版本：</b>${i.androidMinVer||'-'}</div>
+  <div><b>iOS最低版本：</b>${i.iosMinVer||'-'}</div>
+  <div><b>鸿蒙最低版本：</b>${i.harmonyMinVer||'-'}</div>
   <div><b>页面类型：</b>${i.pageType||'-'}</div>
   <div><b>安卓跳转串：</b><span class="break-all">${i.androidUrl||'-'}</span></div>
   <div><b>iOS跳转串：</b><span class="break-all">${i.iosUrl||'-'}</span></div>
   <div><b>鸿蒙跳转串：</b><span class="break-all">${i.harmonyUrl||'-'}</span></div>
-  <div><b>备注：</b>${i.remark||'-'}</div>`;
+  <div><b>备注：</b>${i.remark||'-'}</div>
+  <div><b>更新时间：</b>${formatTime(i.updateTime)||'-'}</div>`;
   detailModal.style.display='flex';
 };
 
+// 查看历史
 window.viewHistory = function(id){
   const i=dataList.find(x=>x.id===id);
   if(!i||!i.history||i.history.length===0){
     document.getElementById('historyContent').innerHTML='<p class="text-center py-10 text-gray-400">暂无历史</p>';
-    historyModal.style.display='flex';return;
+    historyModal.style.display='flex';
+    return;
   }
   let h = '';
   i.history.slice().reverse().forEach(r=>{
@@ -253,11 +303,15 @@ window.viewHistory = function(id){
   historyModal.style.display='flex';
 };
 
+// 删除功能
 window.deleteItem = function(id){
   if(!confirm('确认删除？'))return;
-  dataList=dataList.filter(x=>x.id!==id);saveLocal();renderTable();
+  dataList=dataList.filter(x=>x.id!==id);
+  saveLocal();
+  renderTable();
 };
 
+// 表单提交（新增/编辑）
 document.getElementById('dataForm').addEventListener('submit',e=>{
   e.preventDefault();
   const id=document.getElementById('editId').value;
@@ -277,20 +331,30 @@ document.getElementById('dataForm').addEventListener('submit',e=>{
     remark:document.getElementById('remark').value,
     updateTime:now
   };
+  
   if(id){
+    // 编辑现有数据
     const idx=dataList.findIndex(x=>x.id===id);
     const old=dataList[idx];
     dataList[idx]={...old,...form};
     dataList[idx].history||(dataList[idx].history=[]);
     dataList[idx].history.push({type:'edit',time:now});
   }else{
-    dataList.unshift({id:now.toString(),...form,history:[{type:'create',time:now}]});
+    // 新增数据
+    dataList.unshift({
+      id:now.toString(),
+      ...form,
+      history:[{type:'create',time:now}]
+    });
   }
-  saveLocal();renderTable();closeModal();
+  
+  saveLocal();
+  renderTable();
+  closeModal();
   alert('保存成功！请点击【同步云端】更新游客页面数据');
 });
 
-// 导出
+// 导出JSON数据
 document.getElementById('exportBtn').onclick=()=>{
   const blob=new Blob([JSON.stringify(dataList,null,2)],{type:'application/json'});
   const a=document.createElement('a');
@@ -299,36 +363,157 @@ document.getElementById('exportBtn').onclick=()=>{
   a.click();
 };
 
-// 导入
-document.getElementById('importBtn').onclick=()=>{
-  const inp=document.createElement('input');inp.type='file';inp.accept='.json';
+// JSON导入（原有功能）
+document.getElementById('importJsonBtn').onclick=()=>{
+  const inp=document.createElement('input');
+  inp.type='file';
+  inp.accept='.json';
   inp.onchange=e=>{
-    const f=e.target.files[0];if(!f)return;
+    const f=e.target.files[0];
+    if(!f)return;
     const r=new FileReader();
     r.onload=e=>{
       try{
         const j=JSON.parse(e.target.result);
-        if(confirm('导入会覆盖当前数据，确定吗？')){
-          dataList=j;saveLocal();renderTable();alert('导入成功');
+        if(confirm('导入JSON会覆盖当前数据，确定吗？')){
+          dataList=j;
+          saveLocal();
+          renderTable();
+          alert('JSON导入成功');
         }
-      }catch(e){alert('格式错误');}
+      }catch(e){
+        alert('JSON格式错误：'+e.message);
+      }
     };
     r.readAsText(f);
   };
   inp.click();
 };
 
-// 同步云端 → 写入 localStorage 给游客页面共享
+// 下载Excel模板
+document.getElementById('downloadTemplateBtn').onclick=()=>{
+  // 模板表头（匹配所有字段）
+  const headers = [
+    '序号', '名称', '状态', '环境', 
+    '安卓最低版本', 'iOS最低版本', '鸿蒙最低版本',
+    '页面类型', '安卓跳转串', 'iOS跳转串', '鸿蒙跳转串', '备注'
+  ];
+  
+  // 创建工作簿
+  const wb = XLSX.utils.book_new();
+  // 创建工作表（包含表头和示例行）
+  const wsData = [
+    headers,
+    [
+      '001', '首页', '生效中', '生产',
+      '8.0', '12.0', '2.0',
+      '首页页面', 'android://app/home', 'ios://app/home', 'harmony://app/home', '首页跳转串'
+    ]
+  ];
+  const ws = XLSX.utils.aoa_to_sheet(wsData);
+  
+  // 调整列宽
+  ws['!cols'] = [
+    {wch: 8}, {wch: 20}, {wch: 8}, {wch: 8},
+    {wch: 12}, {wch: 10}, {wch: 12},
+    {wch: 12}, {wch: 30}, {wch: 30}, {wch: 30}, {wch: 20}
+  ];
+  
+  // 加入工作簿并下载
+  XLSX.utils.book_append_sheet(wb, ws, '跳转串数据');
+  XLSX.writeFile(wb, '跳转串导入模板.xlsx');
+};
+
+// Excel导入功能
+document.getElementById('importExcelBtn').onclick=()=>{
+  const inp=document.createElement('input');
+  inp.type='file';
+  inp.accept='.xlsx,.xls';
+  inp.onchange=e=>{
+    const f=e.target.files[0];
+    if(!f)return;
+    
+    const r=new FileReader();
+    r.onload=function(e) {
+      try {
+        // 读取Excel文件
+        const data = new Uint8Array(e.target.result);
+        const wb = XLSX.read(data, {type: 'array'});
+        
+        // 获取第一个工作表
+        const wsname = wb.SheetNames[0];
+        const ws = wb.Sheets[wsname];
+        
+        // 转换为JSON（跳过表头行）
+        const jsonData = XLSX.utils.sheet_to_json(ws, {
+          header: [
+            'serialNumber', 'name', 'status', 'env',
+            'androidMinVer', 'iosMinVer', 'harmonyMinVer',
+            'pageType', 'androidUrl', 'iosUrl', 'harmonyUrl', 'remark'
+          ],
+          range: 1 // 从第二行开始读取（跳过表头）
+        });
+        
+        // 数据校验和处理
+        const validData = jsonData.filter(item => {
+          // 至少需要序号和名称
+          return item.serialNumber && item.name;
+        }).map(item => {
+          const now = Date.now();
+          return {
+            id: now + '_' + Math.random().toString(36).substr(2, 9), // 唯一ID
+            serialNumber: item.serialNumber || '',
+            name: item.name || '',
+            status: item.status || '生效中',
+            env: item.env || '生产',
+            androidMinVer: item.androidMinVer || '',
+            iosMinVer: item.iosMinVer || '',
+            harmonyMinVer: item.harmonyMinVer || '',
+            pageType: item.pageType || '',
+            androidUrl: item.androidUrl || '',
+            iosUrl: item.iosUrl || '',
+            harmonyUrl: item.harmonyUrl || '',
+            remark: item.remark || '',
+            updateTime: now,
+            history: [{type: 'create', time: now}]
+          };
+        });
+        
+        if(validData.length === 0){
+          alert('Excel中无有效数据，请检查模板格式');
+          return;
+        }
+        
+        // 确认导入
+        if(confirm(`检测到${validData.length}条有效数据，导入会覆盖当前数据，确定吗？`)){
+          dataList = validData;
+          saveLocal();
+          renderTable();
+          alert(`Excel导入成功！共导入${validData.length}条数据`);
+        }
+        
+      } catch (error) {
+        alert('Excel导入失败：' + error.message);
+      }
+    };
+    r.readAsArrayBuffer(f);
+  };
+  inp.click();
+};
+
+// 同步云端
 document.getElementById('syncCloudBtn').onclick=()=>{
   localStorage.setItem(CLOUD_DATA_KEY,JSON.stringify(dataList));
   alert('✅ 同步云端成功！游客页面已更新');
 };
 
+// 绑定事件
 document.getElementById('addBtn').onclick=openAdd;
 ['searchInput','statusFilter','sortField','sortOrder'].forEach(id=>{
   document.getElementById(id).addEventListener('input',renderTable);
 });
 
+// 初始化渲染
 renderTable();
 </script>
 </body>
