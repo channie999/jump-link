@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>跳转串列表 - 公共查看版</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+</head>
+<body class="bg-gray-50 min-h-screen">
+<header class="bg-white shadow-sm sticky top-0">
+  <div class="container mx-auto px-4 py-4">
+    <h1 class="text-lg font-bold text-primary flex items-center">
+      <i class="fa fa-link mr-2"></i>跳转串列表（公共查看）
+    </h1>
+  </div>
+</header>
+
+<main class="container mx-auto px-4 py-6">
+  <div class="bg-white rounded-lg shadow-sm overflow-x-auto">
+    <table class="w-full">
+      <thead class="bg-gray-50">
+        <tr>
+          <th class="px-4 py-3 text-sm text-left">序号</th>
+          <th class="px-4 py-3 text-sm text-left">名称</th>
+          <th class="px-4 py-3 text-sm text-left">状态</th>
+          <th class="px-4 py-3 text-sm text-left">环境</th>
+          <th class="px-4 py-3 text-sm text-left">安卓跳转串</th>
+          <th class="px-4 py-3 text-sm text-left">iOS跳转串</th>
+          <th class="px-4 py-3 text-sm text-left">鸿蒙跳转串</th>
+          <th class="px-4 py-3 text-sm text-left">操作</th>
+        </tr>
+      </thead>
+      <tbody id="tableBody" class="divide-y"></tbody>
+    </table>
+  </div>
+</main>
+
+<div id="detailModal" class="fixed inset-0 bg-black/40 z-50 hidden items-center justify-center">
+  <div class="bg-white rounded-lg w-full max-w-3xl p-5 m-4">
+    <div class="flex justify-between items-center mb-4">
+      <h2 class="font-bold">详情</h2>
+      <button onclick="closeDetail()" class="text-gray-400">×</button>
+    </div>
+    <div id="detailContent" class="space-y-2 text-sm"></div>
+  </div>
+</div>
+
+<script>
+const CLOUD_DATA_KEY = 'jumpCloudData';
+let dataList = JSON.parse(localStorage.getItem(CLOUD_DATA_KEY)) || [];
+const tableBody = document.getElementById('tableBody');
+const detailModal = document.getElementById('detailModal');
+
+function formatTime(ts) {
+  const d = new Date(ts);
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,0) + '-' + String(d.getDate()).padStart(2,0);
+}
+
+function render() {
+  if(dataList.length===0){tableBody.innerHTML=`<tr class="text-center h-40"><td colspan="8">暂无数据</td></tr>`;return;}
+  tableBody.innerHTML = dataList.map(i=>`
+  <tr class="hover:bg-gray-50">
+    <td class="px-4 py-3">${i.serialNumber}</td>
+    <td class="px-4 py-3 font-medium">${i.name}</td>
+    <td class="px-4 py-3"><span class="px-2 py-1 rounded-full text-xs ${i.status==='生效中'?'bg-green-100 text-green-600':'bg-gray-100 text-gray-500'}">${i.status}</span></td>
+    <td class="px-4 py-3">${i.env}</td>
+    <td class="px-4 py-3 text-xs break-all">${i.androidUrl || '-'}</td>
+    <td class="px-4 py-3 text-xs break-all">${i.iosUrl || '-'}</td>
+    <td class="px-4 py-3 text-xs break-all">${i.harmonyUrl || '-'}</td>
+    <td class="px-4 py-3"><button onclick="view('${i.id}')" class="text-blue-600">查看</button></td>
+  </tr>`).join('');
+}
+
+window.view = function(id){
+  const i=dataList.find(x=>x.id===id);if(!i)return;
+  document.getElementById('detailContent').innerHTML=`
+  <div><b>序号：</b>${i.serialNumber}</div>
+  <div><b>名称：</b>${i.name}</div>
+  <div><b>状态：</b>${i.status}</div>
+  <div><b>环境：</b>${i.env}</div>
+  <div><b>安卓版本：</b>${i.androidMinVer||'-'}</div>
+  <div><b>iOS版本：</b>${i.iosMinVer||'-'}</div>
+  <div><b>鸿蒙版本：</b>${i.harmonyMinVer||'-'}</div>
+  <div><b>页面类型：</b>${i.pageType||'-'}</div>
+  <div><b>安卓跳转串：</b><span class="break-all">${i.androidUrl||'-'}</span></div>
+  <div><b>iOS跳转串：</b><span class="break-all">${i.iosUrl||'-'}</span></div>
+  <div><b>鸿蒙跳转串：</b><span class="break-all">${i.harmonyUrl||'-'}</span></div>
+  <div><b>备注：</b>${i.remark||'-'}</div>`;
+  detailModal.style.display='flex';
+};
+
+function closeDetail(){detailModal.style.display='none';}
+setInterval(()=>{dataList=JSON.parse(localStorage.getItem(CLOUD_DATA_KEY))||[];render();},3000);
+render();
+</script>
+</body>
+</html>
